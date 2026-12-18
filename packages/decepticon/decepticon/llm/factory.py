@@ -413,7 +413,7 @@ _KEY_PREFIX_HINTS: dict[AuthMethod, tuple[str, ...]] = {
 # Placeholder shapes are defined once in decepticon_core.types.llm
 # (is_placeholder_value) and shared by every language surface.
 
-# Minimum length for any value that should be treated as a real key. All
+# Minimum length for keys checked by _is_real_key. All
 # vendor-issued keys exceed this — Anthropic ``sk-ant-api03-…`` ≈ 100 chars,
 # OpenAI ``sk-…`` ≥ 48 chars, Google ``AIza…`` 39 chars. 24 leaves headroom
 # for vendors with shorter formats (Mistral, etc.) without admitting
@@ -472,8 +472,9 @@ def _local_provider_configured(
     even when a sibling field looks real — the stock .env shipped a
     real LMSTUDIO_API_BASE next to a placeholder LMSTUDIO_MODEL, which
     used to count as configured and die on the first LLM call. At
-    least one real signal is required (or, for custom OpenAI, a real
-    base plus a real key).
+    least one real signal is required. Custom OpenAI requires both a
+    base and a non-placeholder key of any length because self-hosted
+    endpoints can use short keys such as ``sk-local``.
     """
     watched = (base_env, model_env, *key_envs)
     for name in watched:
@@ -486,7 +487,7 @@ def _local_provider_configured(
         (os.getenv(name, "").strip() for name in key_envs if os.getenv(name, "").strip()), ""
     )
     if require_base_and_key:
-        return bool(base) and _is_real_key(key)
+        return bool(base and key)
     return bool(base or model or key)
 
 
@@ -583,7 +584,7 @@ def _is_real_key(value: str, method: AuthMethod | None = None) -> bool:
          the Anthropic slot) before they propagate into the chain.
 
     ``method=None`` skips the prefix check — kept for callers like
-    ``_custom_openai_configured`` where the vendor's expected prefix is
+    ``_openai_compat_gateway_configured`` where the vendor's expected prefix is
     deployment-specific (any OpenAI-compatible gateway).
     """
     v = value.strip()

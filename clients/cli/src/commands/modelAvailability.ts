@@ -59,6 +59,8 @@ function isPlaceholderModelId(id: string): boolean {
 function present(value: string | undefined, name: string): boolean {
   const text = value?.trim() ?? "";
   if (isPlaceholder(text)) return false;
+  // Self-hosted OpenAI endpoints can use short keys such as sk-local.
+  if (name === "CUSTOM_OPENAI_API_KEY") return true;
   if (name.startsWith("DECEPTICON_AUTH_")) return /^(true|1|yes|on)$/i.test(text);
   if (/(API_KEY|_TOKEN|SECRET_ACCESS_KEY)$/.test(name)) return text.length >= 24;
   return true;
@@ -127,6 +129,10 @@ function providerState(
 
 const COMPAT_MODEL_NAMES = ["OPENAI_COMPAT_GATEWAY_MODEL", "OPENAI_COMPAT_GATEWAY_MODEL_HIGH", "OPENAI_COMPAT_GATEWAY_MODEL_MID", "OPENAI_COMPAT_GATEWAY_MODEL_LOW"] as const;
 
+function customOpenAIState(env: Environment): ProviderState {
+  return providerState(env, ["CUSTOM_OPENAI_API_BASE"], ["CUSTOM_OPENAI_MODEL"], ["custom/"], ["CUSTOM_OPENAI_API_KEY"]);
+}
+
 function dynamicModelIds(env: Environment): string[] {
   const result: string[] = [];
   const ollama = providerState(env, ["OLLAMA_API_BASE"], ["OLLAMA_MODEL"], ["ollama_chat/", "ollama/"]);
@@ -134,8 +140,12 @@ function dynamicModelIds(env: Environment): string[] {
     const model = ollama.model ? env.OLLAMA_MODEL!.trim() : "llama3.2";
     if (!model.startsWith("ollama/")) result.push(model.startsWith("ollama_chat/") ? model : `ollama_chat/${model}`);
   }
-  // These are the shortcuts actually collected by litellm_dynamic_config.py.
-  // Other local endpoints need an explicit DECEPTICON_MODEL* or extra-model ID.
+  // LiteLLM discovers custom OpenAI routes only with an explicit model, base and key.
+  const custom = customOpenAIState(env);
+  if (!custom.blocked && custom.base && custom.key && custom.model) {
+    const model = env.CUSTOM_OPENAI_MODEL!.trim();
+    result.push(model.startsWith("custom/") ? model : `custom/${model}`);
+  }
   const vllm = providerState(env, ["VLLM_API_BASE", "HOSTED_VLLM_API_BASE"], ["VLLM_MODEL", "HOSTED_VLLM_MODEL"], ["hosted_vllm/", "vllm/"]);
   const vllmModel = ["VLLM_MODEL", "HOSTED_VLLM_MODEL"].map((name) => env[name]?.trim()).find((model) => model && !isPlaceholderModel(model, ["hosted_vllm/", "vllm/"]));
   if (!vllm.blocked && vllm.base && vllmModel && !vllmModel.startsWith("vllm/")) result.push(vllmModel.startsWith("hosted_vllm/") ? vllmModel : `hosted_vllm/${vllmModel}`);
@@ -196,7 +206,7 @@ export function isConfiguredModel(id: string, env: Environment): boolean {
     // blocks the provider even when another field is real; an empty
     // model keeps the default and an empty base keeps the default base.
     if (id.startsWith("custom/")) {
-      const custom = providerState(env, ["CUSTOM_OPENAI_API_BASE"], ["CUSTOM_OPENAI_MODEL"], ["custom/"], ["CUSTOM_OPENAI_API_KEY"]);
+      const custom = customOpenAIState(env);
       return !custom.blocked && custom.base && custom.key;
     }
     if (id.startsWith("compat/")) {

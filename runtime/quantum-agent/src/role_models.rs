@@ -467,11 +467,10 @@ impl RoleModelCatalog {
                 &[],
             ),
             "custom_openai_api" => {
-                // Real base and key are required; the model may be left
-                // empty for the default, but an explicit placeholder
-                // model blocks the provider like any local endpoint.
+                // Self-hosted endpoints can use short non-placeholder keys.
+                // An empty model keeps the default.
                 category_state(env, &["CUSTOM_OPENAI_API_BASE"], &[]) == Field::Real
-                    && env("CUSTOM_OPENAI_API_KEY").is_some_and(|v| real_key(&v, &[]))
+                    && category_state(env, &["CUSTOM_OPENAI_API_KEY"], &[]) == Field::Real
                     && category_state(env, &["CUSTOM_OPENAI_MODEL"], &["custom/"])
                         != Field::Placeholder
             }
@@ -929,6 +928,43 @@ mod tests {
         let result = RoleModelCatalog::builtin().resolve(&mixed).unwrap();
         assert_eq!(result["decepticon"].primary, "openai/gpt-5.5");
         assert!(result["decepticon"].fallbacks.is_empty());
+    }
+
+    #[test]
+    fn custom_openai_accepts_short_keys() {
+        let catalog = RoleModelCatalog::builtin();
+        let custom = |key: &str, model: &str| {
+            fixture(&[
+                ("DECEPTICON_AUTH_PRIORITY", "custom_openai_api"),
+                ("CUSTOM_OPENAI_API_BASE", "http://localhost:9000/v1"),
+                ("CUSTOM_OPENAI_API_KEY", key),
+                ("CUSTOM_OPENAI_MODEL", model),
+            ])
+        };
+        let roles = catalog
+            .resolve(&custom("sk-local", "unsloth/Qwen4-35B-A3B-GGUF"))
+            .unwrap();
+        assert_eq!(
+            roles["decepticon"].primary,
+            "custom/unsloth/Qwen4-35B-A3B-GGUF"
+        );
+        for key in [" ", "your-custom-key-here", "none", "dummy"] {
+            assert!(!catalog.method_configured("custom_openai_api", &custom(key, "my-model")));
+        }
+    }
+
+    #[test]
+    fn other_api_keys_still_require_24_bytes() {
+        let key = "sk-12345678901234567890";
+        let env = fixture(&[
+            ("OPENAI_API_KEY", key),
+            ("OPENAI_COMPAT_GATEWAY_API_BASE", "http://localhost:9000/v1"),
+            ("OPENAI_COMPAT_GATEWAY_API_KEY", key),
+            ("OPENAI_COMPAT_GATEWAY_MODEL", "my-model"),
+        ]);
+        let catalog = RoleModelCatalog::builtin();
+        assert!(!catalog.method_configured("openai_api", &env));
+        assert!(!catalog.method_configured("openai_compat_gateway_api", &env));
     }
 
     #[test]
