@@ -14,6 +14,52 @@ section and add a comparison link.
 
 ## [Unreleased]
 
+- Proposed documentation correction: describe launcher telemetry defaults, explicit opt-out, and the separate manual-install and upgrade defaults ([PR #1746](https://github.com/BitterSecurity/Decepticon/pull/1746)).
+
+- feat\(runtime\): own durable Quantum saver checkpoints ([PR #1736](https://github.com/BitterSecurity/Decepticon/pull/1736)).
+- feat\(runtime\): own exact Quantum runs durably ([PR #1727](https://github.com/BitterSecurity/Decepticon/pull/1727)).
+- feat\(runtime\): attach exact Work bindings to guarded daemons ([PR #1725](https://github.com/BitterSecurity/Decepticon/pull/1725)).
+- fix\(telemetry\): preserve event schema version in PostHog ([PR #1723](https://github.com/BitterSecurity/Decepticon/pull/1723)).
+- feat\(runtime\): expose durable OpenShell admission ([PR #1720](https://github.com/BitterSecurity/Decepticon/pull/1720)).
+- feat\(runtime\): reconcile execution intents with OpenShell ([PR #1718](https://github.com/BitterSecurity/Decepticon/pull/1718)).
+- feat\(runtime\): expose execution intent HTTP contract ([PR #1715](https://github.com/BitterSecurity/Decepticon/pull/1715)).
+- feat\(runtime\): persist execution intent before sandbox admission ([PR #1713](https://github.com/BitterSecurity/Decepticon/pull/1713)).
+- feat\(runtime\): add durable RoE v5 approval ledger ([PR #1710](https://github.com/BitterSecurity/Decepticon/pull/1710)).
+- docs: clarify Windows download warnings and safe inspection ([PR #1708](https://github.com/BitterSecurity/Decepticon/pull/1708)).
+- feat\(quantum\): activate admitted vulnresearch graphs ([PR #1706](https://github.com/BitterSecurity/Decepticon/pull/1706)).
+- test\(benchmark\): establish whole-product Stage 0 baseline ([PR #1704](https://github.com/BitterSecurity/Decepticon/pull/1704)).
+- fix\(cli\): keep restored question closed after resume ([PR #1702](https://github.com/BitterSecurity/Decepticon/pull/1702)).
+- fix\(opplan\): bind admitted OpenShell runs ([PR #1700](https://github.com/BitterSecurity/Decepticon/pull/1700)).
+- feat\(backup\): add Rust offline inspect parity ([PR #1698](https://github.com/BitterSecurity/Decepticon/pull/1698)).
+- docs\(desktop\): restore Manul as base visual reference ([PR #1696](https://github.com/BitterSecurity/Decepticon/pull/1696)).
+- docs\(desktop\): make SaaS workspace the visual target ([PR #1694](https://github.com/BitterSecurity/Decepticon/pull/1694)).
+- test\(backup\): verify all four V1 restore combinations ([PR #1690](https://github.com/BitterSecurity/Decepticon/pull/1690)).
+- feat\(quantum\): record artifact mutations in the coordinator checkpoint ([PR #1676](https://github.com/BitterSecurity/Decepticon/pull/1676)).
+- fix\(launcher\): reject authorization claims without enforced scope ([PR #1686](https://github.com/BitterSecurity/Decepticon/pull/1686)).
+- fix\(desktop\): show compact theme labels in forced colors ([PR #1685](https://github.com/BitterSecurity/Decepticon/pull/1685)).
+- Record the desktop SQLite rollback rehearsal ([PR #1681](https://github.com/BitterSecurity/Decepticon/pull/1681)).
+- Record Linux qualification for Rust workspace backup ([PR #1680](https://github.com/BitterSecurity/Decepticon/pull/1680)).
+- Reject Quantum schema drift during legacy checkpoint audits ([PR #1678](https://github.com/BitterSecurity/Decepticon/pull/1678)).
+- feat\(traces\): add searchable cross-agent trace store ([PR #1674](https://github.com/BitterSecurity/Decepticon/pull/1674)).
+- feat\(evidence\): capture HTTP exchanges and verify verbatim quotes ([PR #1671](https://github.com/BitterSecurity/Decepticon/pull/1671)).
+- fix\(step-budget\): warn from real graph supersteps before hard stop ([PR #1675](https://github.com/BitterSecurity/Decepticon/pull/1675)).
+- feat\(noise\): add per-host pacing profiles and request slots ([PR #1673](https://github.com/BitterSecurity/Decepticon/pull/1673)).
+- feat\(reporting\): add finding retest lifecycle with required controls ([PR #1672](https://github.com/BitterSecurity/Decepticon/pull/1672)).
+- feat\(coverage\): add seeded frontier cells, waivers, and finish gate ([PR #1670](https://github.com/BitterSecurity/Decepticon/pull/1670)).
+- feat\(cli\): add local engagement viewer subcommand ([PR #1669](https://github.com/BitterSecurity/Decepticon/pull/1669)).
+- fix\(quantum\): reject mismatched identities during checkpoint inventory ([PR #1667](https://github.com/BitterSecurity/Decepticon/pull/1667)).
+- Align the README with the product priority order ([PR #1668](https://github.com/BitterSecurity/Decepticon/pull/1668)).
+- fix\(litellm\): preserve Claude CLI credential format on refresh ([PR #1666](https://github.com/BitterSecurity/Decepticon/pull/1666)).
+- fix\(middleware\): tag search guard rejections with a stable reason ([PR #1662](https://github.com/BitterSecurity/Decepticon/pull/1662)).
+- fix\(middleware\): drop orphaned tool results before model dispatch ([PR #1661](https://github.com/BitterSecurity/Decepticon/pull/1661)).
+- fix\(telemetry\): emit finding.created from workspace verification ([PR #1657](https://github.com/BitterSecurity/Decepticon/pull/1657)).
+- fix\(work\): reject invalid legacy intake before committing a migration ([PR #1663](https://github.com/BitterSecurity/Decepticon/pull/1663)).
+- test\(openshell\): qualify loopback-published management networking ([PR #1664](https://github.com/BitterSecurity/Decepticon/pull/1664)).
+- test\(litellm\): qualify UID, Prisma and synthetic credential mounts ([PR #1665](https://github.com/BitterSecurity/Decepticon/pull/1665)).
+- fix\(desktop\): observe tool-free Intake readiness and saved replies ([PR #1656](https://github.com/BitterSecurity/Decepticon/pull/1656)).
+- fix\(ci\): authenticate installer release metadata reads ([PR #1660](https://github.com/BitterSecurity/Decepticon/pull/1660)).
+- Verify release provenance and add private evidence review ([PR #1659](https://github.com/BitterSecurity/Decepticon/pull/1659)).
+- feat\(backup\): add Rust workspace file backup and restore ([PR #1493](https://github.com/BitterSecurity/Decepticon/pull/1493)).
 - feat\(work\): run tool-free Intake through native local attach ([PR #1641](https://github.com/BitterSecurity/Decepticon/pull/1641)).
 - fix\(quantum\): share validated model route selection ([PR #1643](https://github.com/BitterSecurity/Decepticon/pull/1643)).
 - refactor\(quantum\): share graph construction on current main ([PR #1638](https://github.com/BitterSecurity/Decepticon/pull/1638)).
