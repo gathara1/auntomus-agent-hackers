@@ -948,6 +948,50 @@ def test_collect_requested_models_keeps_qualified_custom_openai_model() -> None:
     assert collect_requested_models(env) == {"custom/qwen3-coder"}
 
 
+@pytest.mark.parametrize(
+    ("model", "key"),
+    [
+        ("unsloth/Qwen4-35B-A3B-GGUF", _CUSTOM_OPENAI_ENV["CUSTOM_OPENAI_API_KEY"]),
+        ("unsloth/Qwen4-35B-A3B-GGUF", "sk-local"),
+    ],
+)
+def test_custom_openai_chain_matches_generated_routes(tmp_path: Path, model: str, key: str) -> None:
+    from decepticon.llm.factory import _custom_openai_configured
+    from decepticon_core.types.llm import AuthMethod, Credentials, Tier, resolve_chain
+
+    env = {**_CUSTOM_OPENAI_ENV, "CUSTOM_OPENAI_MODEL": model, "CUSTOM_OPENAI_API_KEY": key}
+    with patch.dict(os.environ, env, clear=True):
+        assert _custom_openai_configured() is True
+        output = write_dynamic_config(_MODULE_PATH.parent / "litellm.yaml", tmp_path / "out.yaml")
+        routes = {entry["model_name"] for entry in yaml.safe_load(output.read_text())["model_list"]}
+        credentials = Credentials(methods=[AuthMethod.CUSTOM_OPENAI_API])
+        for tier in Tier:
+            chain = resolve_chain(tier, credentials)
+            assert chain == ["custom/unsloth/Qwen4-35B-A3B-GGUF"]
+            assert set(chain) <= routes
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("CUSTOM_OPENAI_API_KEY", "your-custom-key-here"),
+        ("CUSTOM_OPENAI_API_KEY", "none"),
+        ("CUSTOM_OPENAI_API_KEY", "dummy"),
+        ("CUSTOM_OPENAI_API_BASE", "http://example.com/v1"),
+        ("CUSTOM_OPENAI_MODEL", "your-custom-model-here"),
+        ("CUSTOM_OPENAI_MODEL", "none"),
+    ],
+)
+def test_custom_openai_placeholders_disable_factory_and_routes(name: str, value: str) -> None:
+    from decepticon.llm.factory import _custom_openai_configured
+    from decepticon_core.types.llm import AuthMethod, Credentials, Tier, resolve_chain
+
+    with patch.dict(os.environ, {**_CUSTOM_OPENAI_ENV, name: value}, clear=True):
+        assert _custom_openai_configured() is False
+        assert resolve_chain(Tier.HIGH, Credentials(methods=[AuthMethod.CUSTOM_OPENAI_API])) == []
+        assert collect_requested_models() == set()
+
+
 def test_build_model_entry_vllm_uses_the_base_url_that_is_set(monkeypatch) -> None:
     """The emitted api_base must name whichever env var the operator set.
 

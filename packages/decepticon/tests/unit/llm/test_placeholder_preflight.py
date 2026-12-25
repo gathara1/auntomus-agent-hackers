@@ -197,6 +197,32 @@ class TestStockTemplateState:
         assert _method_is_configured(method) is True
         assert resolve_chain(Tier.HIGH, Credentials(methods=[method])) == [expected]
 
+    @pytest.mark.parametrize(
+        ("model", "expected"),
+        [
+            ("", "custom/gpt-4o-mini"),
+            ("unsloth/Qwen4-35B-A3B-GGUF", "custom/unsloth/Qwen4-35B-A3B-GGUF"),
+        ],
+    )
+    def test_custom_openai_short_key(self, monkeypatch, model, expected):
+        monkeypatch.setenv("CUSTOM_OPENAI_API_BASE", "http://localhost:9000/v1")
+        monkeypatch.setenv("CUSTOM_OPENAI_MODEL", model)
+        monkeypatch.setenv("CUSTOM_OPENAI_API_KEY", "   ")
+        method = AuthMethod.CUSTOM_OPENAI_API
+        assert _method_is_configured(method) is False
+        monkeypatch.setenv("CUSTOM_OPENAI_API_KEY", "sk-local")
+        assert _method_is_configured(method) is True
+        assert resolve_chain(Tier.HIGH, Credentials(methods=[method])) == [expected]
+
+    def test_other_api_keys_still_require_24_characters(self, monkeypatch):
+        short_key = "sk-" + "a" * 20
+        monkeypatch.setenv("OPENAI_API_KEY", short_key)
+        monkeypatch.setenv("OPENAI_COMPAT_GATEWAY_API_BASE", "http://localhost:9000/v1")
+        monkeypatch.setenv("OPENAI_COMPAT_GATEWAY_API_KEY", short_key)
+        monkeypatch.setenv("OPENAI_COMPAT_GATEWAY_MODEL", "my-model")
+        assert _method_is_configured(AuthMethod.OPENAI_API) is False
+        assert _method_is_configured(AuthMethod.OPENAI_COMPAT_GATEWAY_API) is False
+
 
 def _transport(handler):
     return httpx.MockTransport(handler)

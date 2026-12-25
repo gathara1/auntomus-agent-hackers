@@ -35,6 +35,37 @@ it("preserves locally configured Ollama and custom endpoint IDs", () => {
   expect(groups["Configured custom / local"]).toContain("custom/my-model");
 });
 
+it("discovers custom OpenAI models with a short or full key", () => {
+  const slug = "unsloth/Qwen4-35B-A3B-GGUF";
+  for (const key of ["sk-local", "x".repeat(32)]) {
+    const env = { CUSTOM_OPENAI_API_BASE: "http://localhost:9000/v1", CUSTOM_OPENAI_API_KEY: key };
+    const groups = configuredModelGroups(models, { ...env, CUSTOM_OPENAI_MODEL: slug });
+    expect(groups["Configured custom / local"]).toEqual([`custom/${slug}`]);
+    expect(configuredModelGroups(models, env)).toEqual({});
+    expect(isConfiguredModel("custom/other", { ...env, DECEPTICON_LITELLM_MODELS: "custom/other" })).toBe(true);
+  }
+});
+
+it("rejects invalid custom settings even for an explicitly listed route", () => {
+  const env = { CUSTOM_OPENAI_API_BASE: "http://localhost:9000/v1", CUSTOM_OPENAI_API_KEY: "sk-local",
+    CUSTOM_OPENAI_MODEL: "my-model", DECEPTICON_LITELLM_MODELS: "custom/other" };
+  for (const key of ["  ", "none", "dummy", "your-custom-key-here"]) {
+    expect(configuredModelGroups(models, { ...env, CUSTOM_OPENAI_API_KEY: key })).toEqual({});
+  }
+  for (const model of ["custom/", "custom/none", "custom/your-custom-model-here"]) {
+    expect(configuredModelGroups(models, { ...env, CUSTOM_OPENAI_MODEL: model })).toEqual({});
+  }
+  expect(configuredModelGroups(models, { ...env, CUSTOM_OPENAI_API_BASE: "http://example.com" })).toEqual({});
+});
+
+it("keeps the 24-character minimum for vendor and compat keys", () => {
+  const key = `sk-ant-${"a".repeat(16)}`;
+  expect(configuredModelGroups(models, {
+    ANTHROPIC_API_KEY: key, OPENAI_COMPAT_GATEWAY_API_KEY: key,
+    OPENAI_COMPAT_GATEWAY_API_BASE: "http://localhost:9000/v1", OPENAI_COMPAT_GATEWAY_MODEL: "my-model",
+  })).toEqual({});
+});
+
 it("rejects every shared placeholder form in keys", () => {
   for (const key of ["none", "null", "-", "n/a", "na", "todo", "replace_me", "your-anthropic-key", "sk-ant-model-here",
     "__ANTHROPIC_API_KEY__", "sk-ant-__MODEL__", "<your anthropic key>", `sk-ant-${"placeholder".repeat(3)}`,
