@@ -35,6 +35,12 @@ import { assertRedApproved } from "../commands/planMode.js";
 import { readRunControls, runControlInput, runtimeEvent, type RuntimeStatus } from "../utils/runControls.js";
 import { recoverStream } from "../utils/streamRecovery.js";
 import { LiveMessageText } from "../utils/liveMessageText.js";
+import {
+  createTokenUsageAccumulator,
+  recordTokenUsage,
+  snapshotTokenUsage,
+  type TokenUsageAccumulator,
+} from "../commands/cost.js";
 
 function workflowSetting(name: string, version = false): string | undefined {
   const value = process.env[name];
@@ -102,6 +108,35 @@ interface LangChainMessage {
       prompt_tokens?: number;
       total_tokens?: number;
     };
+  };
+}
+
+interface NormalizedTokenUsage {
+  readonly promptTokens?: number;
+  readonly completionTokens?: number;
+  readonly totalTokens?: number;
+}
+
+/**
+ * Normalize token usage from either wire shape: streamed AI messages carry
+ * ``response_metadata.token_usage`` (prompt_tokens/completion_tokens),
+ * while restored LangChain messages carry ``usage_metadata``
+ * (input_tokens/output_tokens, cache counts under input_tokens_details).
+ */
+function extractTokenUsage(msg: LangChainMessage): NormalizedTokenUsage | null {
+  const raw = (msg as LangChainMessage & { usage_metadata?: Record<string, unknown> }).usage_metadata
+    ?? msg.response_metadata?.token_usage;
+  if (!raw) return null;
+  const record = raw as Record<string, unknown>;
+  const num = (value: unknown): number | undefined =>
+    (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined);
+  // Cache-token counts are not retained client-side: LiteLLM spend (the
+  // /cost source of truth) already prices cache reads/creations
+  // server-side. (Payload field name is ``input_token_details``, singular.)
+  return {
+    promptTokens: num(record.prompt_tokens) ?? num(record.input_tokens),
+    completionTokens: num(record.completion_tokens) ?? num(record.output_tokens),
+    totalTokens: num(record.total_tokens),
   };
 }
 
@@ -285,6 +320,28 @@ export function useAgent({
   // emission LangGraph fires when the ToolNode re-executes the tool body
   // after Command(resume=...).
   const askedQuestionIds = useRef<Set<string>>(new Set());
+  const tokenUsageRef = useRef(createTokenUsageAccumulator());
+  // Token usage is scoped to the active thread: switching threads must not
+  // carry the previous thread's accumulator, and restoring a thread seeds
+  // the accumulator from its history so /cost covers the whole thread.
+  const resetTokenUsage = useCallback(() => {
+    tokenUsageRef.current = createTokenUsageAccumulator();
+  }, []);
+  const seedTokenUsageFromMessages = useCallback((messages: LangChainMessage[]) => {
+    tokenUsageRef.current = createTokenUsageAccumulator();
+    for (const msg of messages) {
+      if (msg.type !== "ai") continue;
+      const usage = extractTokenUsage(msg);
+      if (!usage) continue;
+      recordTokenUsage(tokenUsageRef.current, {
+        messageId: msg.id,
+        model: msg.response_metadata?.model_name ?? msg.response_metadata?.model,
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        totalTokens: usage.totalTokens,
+      });
+    }
+  }, []);
   const assistantIdRef = useRef<string>(INITIAL_ASSISTANT_ID);
   const threadAssistantRef = useRef<string>(INITIAL_ASSISTANT_ID);
   const workspaceRef = useRef(runtimeWorkspace());
@@ -298,6 +355,7 @@ export function useAgent({
     question: ActiveQuestion | null;
     askedIds: Set<string>;
     queued: string[];
+    tokenUsage: TokenUsageAccumulator;
   }>());
 
   // Derived for backward compatibility
@@ -322,6 +380,7 @@ export function useAgent({
         const state = await clientRef.current.threads.getState(candidate);
         if (stopped) return;
         const messages = (state.values as { messages?: LangChainMessage[] })?.messages ?? [];
+        seedTokenUsageFromMessages(messages);
         lastCountRef.current = messages.length;
         eventsRef.current = messages.flatMap((message): AgentEvent[] => {
           if (message.additional_kwargs?.decepticon_internal === true || (message.type !== "human" && message.type !== "ai")) return [];
@@ -342,6 +401,7 @@ export function useAgent({
       } catch (error) {
         if (stopped) return;
         threadIdRef.current = null;
+        resetTokenUsage();
         setError(`${SESSION_RESTORE_ERROR_PREFIX}${error instanceof Error ? error.message : String(error)}`);
       } finally { if (!stopped) { restoringRef.current = false; setRestoring(false); } }
     };
@@ -428,7 +488,12 @@ export function useAgent({
         const raw = data as unknown as Record<string, unknown>;
         const runtimeType = typeof raw.type === "string" ? raw.type : "";
         if (["runtime_status", "model_fallback_engaged", "compact.start", "compact.end", "summarization_skipped"].includes(runtimeType)) {
-          setRuntimeStatus(current => runtimeEvent(current, runtimeType, raw));
+          setRuntimeStatus(current => {
+            const next = runtimeEvent(current, runtimeType, raw);
+            if (!next) return next;
+            const tokenUsage = snapshotTokenUsage(tokenUsageRef.current);
+            return tokenUsage.models.length > 0 ? { ...next, tokenUsage } : next;
+          });
           if (runtimeType === "summarization_skipped") addSystemEvent("Automatic compaction was skipped; context was not reduced on this turn.");
           return;
         }
@@ -697,17 +762,32 @@ export function useAgent({
             const servedModel = msg.response_metadata?.model_name ?? msg.response_metadata?.model;
             if (servedModel && /^[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,255}$/.test(servedModel)) setRuntimeStatus(current => current ? { ...current, servedModel } : current);
             // Extract token usage
-            const usage = msg.response_metadata?.token_usage;
+            const usage = extractTokenUsage(msg);
             if (usage) {
-              if (typeof usage.prompt_tokens === "number" && Number.isFinite(usage.prompt_tokens) && usage.prompt_tokens >= 0) setRuntimeStatus(current => current ? { ...current, contextTokens: usage.prompt_tokens!, estimated: false } : current);
-              cumTotal += usage.total_tokens ?? 0;
-              cumPrompt += usage.prompt_tokens ?? 0;
-              cumCompletion += usage.completion_tokens ?? 0;
-              setStreamStats((prev) =>
-                prev
-                  ? { ...prev, totalTokens: cumTotal, promptTokens: cumPrompt, completionTokens: cumCompletion }
-                  : prev,
-              );
+              const recorded = recordTokenUsage(tokenUsageRef.current, {
+                messageId: msg.id,
+                model: servedModel,
+                promptTokens: usage.promptTokens,
+                completionTokens: usage.completionTokens,
+                totalTokens: usage.totalTokens,
+              });
+              if (recorded.added) {
+                cumTotal += usage.totalTokens ?? ((usage.promptTokens ?? 0) + (usage.completionTokens ?? 0));
+                cumPrompt += usage.promptTokens ?? 0;
+                cumCompletion += usage.completionTokens ?? 0;
+                setStreamStats((prev) =>
+                  prev
+                    ? { ...prev, totalTokens: cumTotal, promptTokens: cumPrompt, completionTokens: cumCompletion }
+                    : prev,
+                );
+              }
+              setRuntimeStatus(current => {
+                if (!current) return current;
+                const next = typeof usage.promptTokens === "number" && Number.isFinite(usage.promptTokens) && usage.promptTokens >= 0
+                  ? { ...current, contextTokens: usage.promptTokens, estimated: false }
+                  : current;
+                return { ...next, tokenUsage: recorded.summary };
+              });
             }
 
             // Emit AI text content (even when tool_calls are present)
@@ -974,6 +1054,7 @@ export function useAgent({
     eventsRef.current = [];
     setEvents([]);
     threadIdRef.current = null;
+    resetTokenUsage();
     blueRestoreBlockedRef.current = false;
     workspaceRef.current = runtimeWorkspace();
     lastCountRef.current = 0;
@@ -1028,16 +1109,19 @@ export function useAgent({
         question: activeQuestionRef.current,
         askedIds: new Set(askedQuestionIds.current),
         queued: queuedMessageRef.current,
+        tokenUsage: tokenUsageRef.current,
       });
       const saved = modeSessionsRef.current.get(next);
       const previous = !saved && resumeThread ? (await listThreads({ assistantId: next, limit: 1 }))[0] : undefined;
       let previousEvents: AgentEvent[] = [];
       let previousCount = 0;
       let previousQuestion: ActiveQuestion | null = null;
+      let previousMessages: LangChainMessage[] = [];
       if (previous) {
         await validateThread(previous.threadId);
         const state = await clientRef.current.threads.getState(previous.threadId);
         const messages = (state.values as { messages?: LangChainMessage[] })?.messages ?? [];
+        previousMessages = messages;
         previousCount = messages.length;
         previousQuestion = restoredQuestion(state);
         previousEvents = messages.flatMap((message): AgentEvent[] => {
@@ -1047,6 +1131,9 @@ export function useAgent({
         });
       }
       threadIdRef.current = saved?.threadId ?? previous?.threadId ?? null;
+      if (saved?.tokenUsage) tokenUsageRef.current = saved.tokenUsage;
+      else if (previous) seedTokenUsageFromMessages(previousMessages);
+      else resetTokenUsage();
       workspaceRef.current = saved?.workspacePath ?? previous?.workspacePath ?? runtimeWorkspace();
       lastCountRef.current = saved?.lastCount ?? previousCount;
       eventsRef.current = [...(saved?.events ?? previousEvents)];
@@ -1095,6 +1182,7 @@ export function useAgent({
       const selectedAssistant = getAssistantOverride() || assistantIdRef.current;
       if (threadIdRef.current && selectedAssistant !== threadAssistantRef.current) {
         threadIdRef.current = null;
+        resetTokenUsage();
         lastCountRef.current = 0;
         askedQuestionIds.current.clear();
       }
@@ -1439,6 +1527,7 @@ export function useAgent({
           clearBlueRestoreBlock();
           await touchThread(value).catch((error: unknown) => addSystemEvent(`Session timestamp could not be saved: ${error instanceof Error ? error.message : String(error)}`));
           const msgs = (state.values as { messages?: LangChainMessage[] })?.messages ?? [];
+          seedTokenUsageFromMessages(msgs);
           lastCountRef.current = msgs.length;
 
           for (const msg of msgs) {
