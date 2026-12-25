@@ -930,9 +930,17 @@ decepticon logs neo4j
 # Stop services (preserves data)
 decepticon stop
 
-# Full reset (removes all data)
+# Full reset — removes the default-profile Docker volumes: langgraph_data,
+# postgres_data, neo4j_data, neo4j_logs (database contents). It does NOT
+# remove host files (~/.decepticon/.env, ~/.decepticon/workspace/) or the
+# sliver_data / bhce_neo4j_data / bhce_neo4j_logs volumes (their profiles
+# are not enabled by this command); delete those manually if unwanted.
 cd ~/.decepticon && docker compose down -v
 ```
+
+Data already sent to external services (model providers, or telemetry when
+enabled — see [TELEMETRY.md](../TELEMETRY.md)) is not affected by a local
+reset and cannot be retracted by it.
 
 ### Quick Reference — Common Workflows
 
